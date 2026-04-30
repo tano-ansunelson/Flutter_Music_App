@@ -1,0 +1,132 @@
+import 'dart:io';
+import 'dart:ui';
+import 'package:client/core/providers/current_user_notifier.dart';
+import 'package:client/core/widgets/utils.dart';
+import 'package:client/features/home/model/fav_song_model.dart';
+import 'package:client/features/home/model/song_model.dart';
+import 'package:client/features/home/repositories/home_local_repository.dart';
+import 'package:client/features/home/repositories/home_repository.dart';
+import 'package:flutter/material.dart';
+import 'package:fpdart/fpdart.dart';
+//import 'package:riverpod/src/framework.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+part 'home_viewmodel.g.dart';
+//part 'current_user_notifier.dart';
+
+@riverpod
+Future<List<SongModel>> getAllSongs(GetAllSongsRef ref) async {
+  final token =
+      ref.watch(currentUserNotifierProvider.select((user) => user!.token)) ??
+      '';
+  final res = await ref.read(homeRepositoryProvider).getAllSongs(token: token);
+  return switch (res) {
+    Left(value: final l) => throw Exception(l.message),
+    Right(value: final r) => r,
+  };
+}
+
+@riverpod
+Future<List<SongModel>> getFavSongs(GetFavSongsRef ref) async {
+  final token =
+      ref.watch(currentUserNotifierProvider.select((user) => user!.token)) ??
+      '';
+  final res = await ref.read(homeRepositoryProvider).getAllSongs(token: token);
+  return switch (res) {
+    Left(value: final l) => throw Exception(l.message),
+    Right(value: final r) => r,
+  };
+}
+
+@riverpod
+class HomeViewmodel extends _$HomeViewmodel {
+  late HomeLocalRepository _homeLocalRepository;
+  late HomeRepository _homeRepository;
+
+  @override
+  AsyncValue? build() {
+    _homeRepository = ref.watch(homeRepositoryProvider);
+    _homeLocalRepository = ref.watch(homeLocalRepositoryProvider);
+    return null;
+  }
+
+  Future<void> uploadSong({
+    required File selectedAudio,
+    required File selectedThumbnail,
+    required String artist,
+    required String songName,
+    required Color selectedColor,
+  }) async {
+    state = const AsyncValue.loading();
+    final res = await _homeRepository.uploadSong(
+      selectedAudio: selectedAudio,
+      selectedThumbnail: selectedThumbnail,
+      artist: artist,
+      songName: songName,
+      hexCode: rgbToHex(selectedColor),
+      token: ref.read(currentUserNotifierProvider)?.token ?? '',
+      //ref.read(currentUserNotifierProvider)!.token,
+    );
+    final val = switch (res) {
+      Left(value: final l) => state = AsyncValue.error(
+        l.message,
+        StackTrace.current,
+      ),
+      Right(value: final r) => state = AsyncValue.data(r),
+    };
+    print(val);
+    //final res = await ref.read(homeRepositoryProvider).uploadSong(selectedImage, selectedThumbnail);
+  }
+
+  List<SongModel> getRecentPlayedSongs() {
+    return _homeLocalRepository.loadSongs();
+  }
+
+  Future<void> favSong({required String songId}) async {
+    state = const AsyncValue.loading();
+    final res = await _homeRepository.favSong(
+      songId: songId,
+      token: ref.read(currentUserNotifierProvider)?.token ?? '',
+      //ref.read(currentUserNotifierProvider)!.token,
+    );
+    final val = switch (res) {
+      Left(value: final l) => state = AsyncValue.error(
+        l.message,
+        StackTrace.current,
+      ),
+      Right(value: final r) => _favSongSuccess(r, songId),
+    };
+    print(val);
+    //final res = await ref.read(homeRepositoryProvider).uploadSong(selectedImage, selectedThumbnail);
+  }
+
+  AsyncValue _favSongSuccess(bool isFavorited, String songId) {
+    final userNotifier = ref.read(currentUserNotifierProvider.notifier);
+    if (isFavorited) {
+      userNotifier.addUser(
+        ref
+            .read(currentUserNotifierProvider)!
+            .copyWith(
+              favorite: [
+                ...ref.read(currentUserNotifierProvider)!.favorite,
+                FavSongModel(id: '', song_id: songId, user_id: ''),
+              ],
+            ),
+      );
+    } else {
+      userNotifier.addUser(
+        ref
+            .read(currentUserNotifierProvider)!
+            .copyWith(
+              favorite: ref
+                  .read(currentUserNotifierProvider)!
+                  .favorite
+                  .where((fav) => fav.song_id != songId)
+                  .toList(),
+            ),
+      );
+    }
+    ref.invalidate(getFavSongsProvider);
+    return state = AsyncValue.data(isFavorited);
+    // Handle success case, e.g., show a success message or update the UI
+  }
+}
